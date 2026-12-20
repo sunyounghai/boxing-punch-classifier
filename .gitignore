@@ -5,3 +5,5 @@ outputs/
 *.webm
 .ipynb_checkpoints/
 __pycache__/
+dataset/
+.DS_Store
