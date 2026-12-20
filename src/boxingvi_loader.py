@@ -55,10 +55,26 @@ def read_annotations(path: str | Path) -> pd.DataFrame:
     return out.reset_index(drop=True)
 
 
+def split_clips(frames: np.ndarray, ann: pd.DataFrame) -> np.ndarray:
+    """프레임 단위 배열 (N, 1, J, [frame, x, y])을 클립 단위 (clips, MAX_FRAMES, J, 2)로 자른다."""
+    frame_no = frames[:, 0, 0, 0].astype(int)
+    xy = frames[:, 0, :, 1:]
+    out = np.zeros((len(ann), MAX_FRAMES, xy.shape[1], 2), dtype=xy.dtype)
+    for i, (s, e) in enumerate(zip(ann["start"], ann["end"])):
+        want = np.arange(s, e + 1)[:MAX_FRAMES]
+        idx = np.searchsorted(frame_no, want)
+        if (idx >= len(frame_no)).any() or (frame_no[idx] != want).any():
+            raise ValueError(f"클립 {i}: 프레임 {s}~{e}가 skeleton에 없음")
+        out[i, : len(want)] = xy[idx]
+    return out
+
+
 def load_video(data_dir: str | Path, name: str) -> VideoData:
     data_dir = Path(data_dir)
     ann = read_annotations(data_dir / "annotation" / f"{name}.xlsx")
     sk = np.load(data_dir / "skeleton" / f"{name}.npy")
+    if sk.shape[1:] == (1, 17, 3):  # V6: 클립이 아닌 프레임 단위 저장
+        sk = split_clips(sk, ann)
 
     if len(sk) != len(ann):
         raise ValueError(f"{name}: 클립 수 불일치 ({len(ann)} vs {len(sk)})")
