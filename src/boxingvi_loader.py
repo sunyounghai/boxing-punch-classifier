@@ -69,6 +69,20 @@ def split_clips(frames: np.ndarray, ann: pd.DataFrame) -> np.ndarray:
     return out
 
 
+def normalize(skeleton: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """클립마다 엉덩이 중점을 원점으로, 몸통 길이(어깨 중점~엉덩이 중점)를 1로 맞춘다. 패딩 프레임은 0 유지."""
+    hip = (skeleton[:, :, 11] + skeleton[:, :, 12]) / 2  # (clips, T, 2)
+    neck = (skeleton[:, :, 5] + skeleton[:, :, 6]) / 2
+    torso = np.linalg.norm(neck - hip, axis=-1)  # (clips, T)
+
+    out = np.zeros_like(skeleton)
+    for i, m in enumerate(mask):
+        center = hip[i, m].mean(axis=0)
+        scale = np.median(torso[i, m])
+        out[i, m] = (skeleton[i, m] - center) / scale
+    return out
+
+
 def load_video(data_dir: str | Path, name: str) -> VideoData:
     data_dir = Path(data_dir)
     ann = read_annotations(data_dir / "annotation" / f"{name}.xlsx")
