@@ -8,6 +8,8 @@ CLASSES = ["jab", "cross", "lead hook", "lead uppercut", "rear hook", "rear uppe
 CLASS_TO_ID = {c: i for i, c in enumerate(CLASSES)}
 VIDEO_NAMES = [f"V{i}" for i in range(1, 11)]
 MAX_FRAMES = 25
+OPPOSITE_STANCE = ["V4"]  # 앞손이 오른손인 영상. 거울상으로 바꿔 앞손을 왼손으로 통일
+LR_SWAP = [0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15]  # COCO 관절의 좌우 짝
 
 
 @dataclass
@@ -83,6 +85,13 @@ def normalize(skeleton: np.ndarray, mask: np.ndarray) -> np.ndarray:
     return out
 
 
+def mirror(skeleton: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """좌우 거울상으로 바꾼다: x를 뒤집고 왼쪽·오른쪽 관절을 맞바꾼다. 패딩 프레임은 0 유지."""
+    out = skeleton[:, :, LR_SWAP].copy()
+    out[..., 0] = np.where(mask[..., None], 1 - out[..., 0], 0)
+    return out
+
+
 def load_video(data_dir: str | Path, name: str) -> VideoData:
     data_dir = Path(data_dir)
     ann = read_annotations(data_dir / "annotation" / f"{name}.xlsx")
@@ -94,6 +103,8 @@ def load_video(data_dir: str | Path, name: str) -> VideoData:
         raise ValueError(f"{name}: 클립 수 불일치 ({len(ann)} vs {len(sk)})")
 
     mask = ~(sk == 0).all(axis=(2, 3))
+    if name in OPPOSITE_STANCE:
+        sk = mirror(sk, mask)
 
     length = (ann["end"] - ann["start"] + 1).values
     keep = (length >= 1) & (length <= MAX_FRAMES)
