@@ -1,7 +1,8 @@
-"""1D-CNN 기준 모델을 5-fold로 학습하고 평가한다.
+"""1D-CNN 기준 모델 또는 ST-GCN을 5-fold로 학습하고 평가한다.
 
-실행: python -m src.train_baseline raw   (원본 좌표)
-      python -m src.train_baseline norm  (정규화 좌표)
+실행: python -m src.train_baseline raw cnn     (원본 좌표, 1D-CNN)
+      python -m src.train_baseline norm cnn    (정규화 좌표, 1D-CNN)
+      python -m src.train_baseline norm stgcn  (정규화 좌표, ST-GCN)
 """
 
 import sys
@@ -13,6 +14,7 @@ from torch import nn
 
 from src.boxingvi_loader import CLASSES, VideoData, normalize
 from src.split import FOLDS, load_fold
+from src.stgcn import STGCN
 
 DATA_DIR = "dataset"
 SEEDS = [0, 1, 2]
@@ -53,9 +55,11 @@ def to_tensors(videos: list[VideoData], use_norm: bool) -> tuple[torch.Tensor, t
     return x, y
 
 
-def train_predict(x: torch.Tensor, y: torch.Tensor, x_val: torch.Tensor, seed: int) -> np.ndarray:
+def train_predict(
+    x: torch.Tensor, y: torch.Tensor, x_val: torch.Tensor, seed: int, model_name: str = "cnn"
+) -> np.ndarray:
     torch.manual_seed(seed)
-    model = CNN1D().to(DEVICE)
+    model = (STGCN(len(CLASSES)) if model_name == "stgcn" else CNN1D()).to(DEVICE)
     optimizer = torch.optim.Adam(model.parameters(), lr=LR)
     weight = len(y) / (len(CLASSES) * torch.bincount(y, minlength=len(CLASSES)))
     loss_fn = nn.CrossEntropyLoss(weight=weight.to(DEVICE))
@@ -78,16 +82,16 @@ def scores(y: np.ndarray, pred: np.ndarray) -> tuple[float, float]:
 
 
 def main() -> None:
-    if sys.argv[1:] not in (["raw"], ["norm"]):
+    if len(sys.argv) != 3 or sys.argv[1] not in ("raw", "norm") or sys.argv[2] not in ("cnn", "stgcn"):
         sys.exit(__doc__)
-    use_norm = sys.argv[1] == "norm"
+    use_norm, model_name = sys.argv[1] == "norm", sys.argv[2]
 
     data = []
     for k in range(len(FOLDS)):
         train, val = load_fold(DATA_DIR, k)
         data.append((*to_tensors(train, use_norm), *to_tensors(val, use_norm)))
     y_all = np.concatenate([d[3].numpy() for d in data])
-    preds = [[train_predict(x, y, xv, s) for x, y, xv, _ in data] for s in SEEDS]
+    preds = [[train_predict(x, y, xv, s, model_name) for x, y, xv, _ in data] for s in SEEDS]
 
     for k, d in enumerate(data):
         acc, f1 = np.mean([scores(d[3].numpy(), p[k]) for p in preds], axis=0)
