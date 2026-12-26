@@ -55,15 +55,13 @@ def to_tensors(videos: list[VideoData], use_norm: bool) -> tuple[torch.Tensor, t
     return x, y
 
 
-def train_predict(
-    x: torch.Tensor, y: torch.Tensor, x_val: torch.Tensor, seed: int, model_name: str = "cnn"
-) -> np.ndarray:
+def train_model(x: torch.Tensor, y: torch.Tensor, seed: int, model_name: str = "cnn") -> nn.Module:
     torch.manual_seed(seed)
     model = (STGCN(len(CLASSES)) if model_name == "stgcn" else CNN1D()).to(DEVICE)
     optimizer = torch.optim.Adam(model.parameters(), lr=LR)
     weight = len(y) / (len(CLASSES) * torch.bincount(y, minlength=len(CLASSES)))
     loss_fn = nn.CrossEntropyLoss(weight=weight.to(DEVICE))
-    x, y, x_val = x.to(DEVICE), y.to(DEVICE), x_val.to(DEVICE)
+    x, y = x.to(DEVICE), y.to(DEVICE)
 
     model.train()
     for _ in range(EPOCHS):  # 검증 점수로 epoch를 고르지 않고 고정
@@ -71,10 +69,15 @@ def train_predict(
             optimizer.zero_grad()
             loss_fn(model(x[idx]), y[idx]).backward()
             optimizer.step()
+    return model.eval()
 
-    model.eval()
+
+def train_predict(
+    x: torch.Tensor, y: torch.Tensor, x_val: torch.Tensor, seed: int, model_name: str = "cnn"
+) -> np.ndarray:
+    model = train_model(x, y, seed, model_name)
     with torch.no_grad():
-        return model(x_val).argmax(1).cpu().numpy()
+        return model(x_val.to(DEVICE)).argmax(1).cpu().numpy()
 
 
 def scores(y: np.ndarray, pred: np.ndarray) -> tuple[float, float]:
